@@ -1,6 +1,8 @@
-import React from 'react';
-import { Package, AlertTriangle, FileSpreadsheet, Layers, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Package, AlertTriangle, FileSpreadsheet, RefreshCw, LogIn, LogOut, User } from 'lucide-react';
 import { ActiveTab, GoogleSheetsConfig } from '../types';
+import { initAuth, googleSignIn, logout, getAccessToken } from '../lib/firebaseAuth';
+import { User as FirebaseUser } from 'firebase/auth';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -19,6 +21,45 @@ export const Header: React.FC<HeaderProps> = ({
   onQuickSync,
   isSyncing
 }) => {
+  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (u, t) => {
+        setUser(u);
+        setHasToken(!!t);
+      },
+      () => {
+        setUser(null);
+        setHasToken(false);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleLogin = async () => {
+    setIsLoggingIn(true);
+    try {
+      const res = await googleSignIn();
+      if (res) {
+        setUser(res.user);
+        setHasToken(true);
+      }
+    } catch (err: any) {
+      console.error('Sign in failed:', err);
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    setUser(null);
+    setHasToken(false);
+  };
+
   return (
     <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-md">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -30,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h1 className="font-bold text-lg leading-tight tracking-tight text-slate-10 text-white">
+                <h1 className="font-bold text-lg leading-tight tracking-tight text-white">
                   ระบบจัดการสต๊อกสินค้า
                 </h1>
                 <span className="bg-blue-500/20 text-blue-300 text-xs px-2 py-0.5 rounded-full font-medium border border-blue-500/30">
@@ -38,7 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 hidden sm:block">
-                ระบบเบิกสินค้า, สรุปรายวัน, สั่งซื้อ PO และซิงค์ Google Sheets
+                ระบบเบิกสินค้า, สรุปรายวัน, สั่งซื้อ PO, Gmail และ Google Sheets
               </p>
             </div>
           </div>
@@ -53,7 +94,7 @@ export const Header: React.FC<HeaderProps> = ({
                 title="สินค้าใกล้หมดสต็อก - คลิกเพื่อสร้างใบ PO"
               >
                 <AlertTriangle className="w-4 h-4 text-amber-400 animate-pulse" />
-                <span>เตือนสินค้าต่ำกว่าเกณฑ์</span>
+                <span className="hidden sm:inline">เตือนสินค้าต่ำกว่าเกณฑ์</span>
                 <span className="bg-amber-500 text-slate-950 font-bold px-1.5 py-0.2 rounded-full text-xs">
                   {lowStockCount}
                 </span>
@@ -71,7 +112,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-                <span className="hidden md:inline">Google Sheets</span>
+                <span className="hidden md:inline">Google Workspace</span>
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping hidden sm:inline-block"></span>
               </button>
 
@@ -84,6 +125,37 @@ export const Header: React.FC<HeaderProps> = ({
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} />
               </button>
             </div>
+
+            {/* Google Auth Status / Login Button */}
+            {user ? (
+              <div className="flex items-center space-x-2 bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg">
+                <img
+                  src={user.photoURL || undefined}
+                  alt={user.displayName || 'User'}
+                  className="w-5 h-5 rounded-full bg-slate-700"
+                  onError={e => { (e.target as HTMLElement).style.display = 'none'; }}
+                />
+                <span className="text-xs font-semibold text-slate-200 hidden lg:inline max-w-[120px] truncate">
+                  {user.displayName || user.email}
+                </span>
+                <button
+                  onClick={handleLogout}
+                  className="p-1 text-slate-400 hover:text-rose-400 transition-colors"
+                  title="ออกจากระบบ Google"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={handleLogin}
+                disabled={isLoggingIn}
+                className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm transition-all"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{isLoggingIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Google'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

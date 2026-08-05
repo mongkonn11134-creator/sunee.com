@@ -101,6 +101,13 @@ export interface POItem {
   totalPrice: number;
 }
 
+export interface AttachedDriveFile {
+  id: string;
+  name: string;
+  url: string;
+  mimeType?: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   poNo: string;
@@ -113,6 +120,8 @@ export interface PurchaseOrder {
   expectedDeliveryDate?: string;
   note?: string;
   createdBy: string;
+  attachedFiles?: AttachedDriveFile[];
+  sentViaGmailAt?: string;
 }
 
 export interface GoogleSheetsConfig {

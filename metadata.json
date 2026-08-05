@@ -1,6 +1,6 @@
 {
   "name": "ระบบจัดการสต๊อกสินค้า",
-  "description": "ระบบจัดการสต๊อกสินค้าเบิกประจำสาขา รายงานคงเหลือ ใบสั่งซื้อ PO และซิงค์ Google Sheets",
+  "description": "ระบบจัดการสต๊อกสินค้าเบิกประจำสาขา รายงานคงเหลือ ใบสั่งซื้อ PO, Gmail และ Google Picker/Sheets integration",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

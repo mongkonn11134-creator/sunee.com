@@ -5,14 +5,13 @@ import {
   CheckCircle2, 
   ExternalLink, 
   PlusCircle, 
-  Layers, 
-  Clock, 
-  AlertCircle,
+  FolderOpen,
   Database,
-  ArrowRight,
   ShieldCheck
 } from 'lucide-react';
 import { GoogleSheetsConfig, Product, BranchRequisition, StockInbound, PurchaseOrder } from '../types';
+import { openGooglePicker } from '../lib/pickerService';
+import { getAccessToken, googleSignIn } from '../lib/firebaseAuth';
 
 interface GoogleSheetsSyncPageProps {
   sheetsConfig: GoogleSheetsConfig;
@@ -37,7 +36,44 @@ export const GoogleSheetsSyncPage: React.FC<GoogleSheetsSyncPageProps> = ({
 }) => {
   const [spreadsheetInput, setSpreadsheetInput] = useState(sheetsConfig.spreadsheetId || '');
   const [isCreatingSheet, setIsCreatingSheet] = useState(false);
+  const [isOpeningPicker, setIsOpeningPicker] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const handleOpenPicker = async () => {
+    setIsOpeningPicker(true);
+    setSyncMessage(null);
+    try {
+      let token = getAccessToken();
+      if (!token) {
+        const authRes = await googleSignIn();
+        if (authRes) token = authRes.accessToken;
+      }
+
+      if (!token) {
+        throw new Error('กรุณาล็อกอินด้วย Google Account ก่อนเปิด Google Picker');
+      }
+
+      await openGooglePicker({
+        accessToken: token,
+        viewType: 'spreadsheets',
+        onFilePicked: (file) => {
+          onUpdateConfig({
+            spreadsheetId: file.id,
+            spreadsheetUrl: file.url,
+            sheetTitle: file.name,
+            isConnected: true
+          });
+          setSpreadsheetInput(file.id);
+          setSyncMessage(`เลือกสเปรดชีตจาก Google Drive สำเร็จ: ${file.name}`);
+        }
+      });
+    } catch (err: any) {
+      console.error('Picker error:', err);
+      setSyncMessage(`เกิดข้อผิดพลาดในการเปิด Google Picker: ${err.message}`);
+    } finally {
+      setIsOpeningPicker(false);
+    }
+  };
 
   const handleCreateNewSheet = async () => {
     setIsCreatingSheet(true);
@@ -135,28 +171,53 @@ export const GoogleSheetsSyncPage: React.FC<GoogleSheetsSyncPageProps> = ({
             )}
           </h3>
 
-          {/* Quick Create Button */}
-          <div className="bg-gradient-to-r from-emerald-950/60 to-slate-900 p-4 rounded-xl border border-emerald-800/60 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400">
-                <PlusCircle className="w-6 h-6" />
+          {/* Quick Create & Picker Buttons */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-gradient-to-r from-emerald-950/60 to-slate-900 p-4 rounded-xl border border-emerald-800/60 space-y-3 flex flex-col justify-between">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400 flex-shrink-0">
+                  <PlusCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-white text-xs">สร้าง Google Sheet ใหม่</h4>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    สร้างสเปรดชีตใหม่พร้อม 4 แท็บมาตรฐานลง Drive ของคุณ
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="font-bold text-white text-sm">สร้าง Google Sheet ใหม่สำหรับระบบอัตโนมัติ</h4>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  ระบบจะสร้างสเปรดชีตใหม่พร้อมแท็บมาตรฐาน (ภาพรวมสต๊อก, เบิกสินค้าสาขา, รับเข้า, ใบสั่งซื้อ PO)
-                </p>
-              </div>
+
+              <button
+                onClick={handleCreateNewSheet}
+                disabled={isCreatingSheet}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center space-x-2 shadow-md transition-all"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isCreatingSheet ? 'animate-spin' : ''}`} />
+                <span>{isCreatingSheet ? 'กำลังสร้าง...' : 'สร้าง Sheet ใหม่ทันที'}</span>
+              </button>
             </div>
 
-            <button
-              onClick={handleCreateNewSheet}
-              disabled={isCreatingSheet}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center space-x-2 shadow-lg shadow-emerald-600/30 transition-all"
-            >
-              <RefreshCw className={`w-4 h-4 ${isCreatingSheet ? 'animate-spin' : ''}`} />
-              <span>{isCreatingSheet ? 'กำลังสร้าง Google Sheet...' : 'กดสร้าง Google Sheet ใหม่ทันที'}</span>
-            </button>
+            <div className="bg-gradient-to-r from-blue-950/60 to-slate-900 p-4 rounded-xl border border-blue-800/60 space-y-3 flex flex-col justify-between">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-blue-500/20 text-blue-400 flex-shrink-0">
+                  <FolderOpen className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-white text-xs">เลือกไฟล์ด้วย Google Picker</h4>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    เปิดหน้าต่าง Google Picker เพื่อเลือก Google Sheet จาก Drive
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={handleOpenPicker}
+                disabled={isOpeningPicker}
+                className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center space-x-2 shadow-md transition-all"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>{isOpeningPicker ? 'กำลังเปิด Picker...' : 'เลือกด้วย Google Picker'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Manual Spreadsheet ID Input */}

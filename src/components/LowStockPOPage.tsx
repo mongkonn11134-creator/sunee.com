@@ -8,9 +8,16 @@ import {
   Plus, 
   Trash2, 
   RefreshCw,
-  ShoppingBag
+  ShoppingBag,
+  Mail,
+  Paperclip,
+  ExternalLink,
+  Send
 } from 'lucide-react';
-import { Product, Supplier, PurchaseOrder, POItem } from '../types';
+import { Product, Supplier, PurchaseOrder, POItem, AttachedDriveFile } from '../types';
+import { GmailSendModal } from './GmailSendModal';
+import { openGooglePicker } from '../lib/pickerService';
+import { getAccessToken, googleSignIn } from '../lib/firebaseAuth';
 
 interface LowStockPOPageProps {
   products: Product[];
@@ -42,6 +49,97 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
 
   // Active PO Document to view / print
   const [activePO, setActivePO] = useState<PurchaseOrder | null>(pos[0] || null);
+
+  // Gmail & Picker State
+  const [isGmailModalOpen, setIsGmailModalOpen] = useState(false);
+  const [gmailDefaultTo, setGmailDefaultTo] = useState('');
+  const [gmailDefaultSubject, setGmailDefaultSubject] = useState('');
+  const [gmailDefaultBodyHtml, setGmailDefaultBodyHtml] = useState('');
+  const [draftAttachedFiles, setDraftAttachedFiles] = useState<AttachedDriveFile[]>([]);
+  const [isAttaching, setIsAttaching] = useState(false);
+
+  const handleOpenPickerForAttachment = async () => {
+    setIsAttaching(true);
+    try {
+      let token = getAccessToken();
+      if (!token) {
+        const authRes = await googleSignIn();
+        if (authRes) token = authRes.accessToken;
+      }
+
+      if (!token) {
+        throw new Error('กรุณาล็อกอินด้วย Google Account ก่อนเปิด Google Picker');
+      }
+
+      await openGooglePicker({
+        accessToken: token,
+        viewType: 'all',
+        onFilePicked: (file) => {
+          setDraftAttachedFiles(prev => [
+            ...prev,
+            { id: file.id, name: file.name, url: file.url, mimeType: file.mimeType }
+          ]);
+        }
+      });
+    } catch (err: any) {
+      alert(`ไม่สามารถเปิด Google Picker ได้: ${err.message}`);
+    } finally {
+      setIsAttaching(false);
+    }
+  };
+
+  const handleOpenGmailForPO = (po: PurchaseOrder) => {
+    const supplier = suppliers.find(s => s.id === po.supplierId);
+    const supplierEmail = supplier?.email || 'supplier@example.com';
+
+    const itemsTableHtml = po.items.map((it, i) => `
+      <tr>
+        <td style="padding:6px;border:1px solid #ddd;text-align:center;">${i+1}</td>
+        <td style="padding:6px;border:1px solid #ddd;"><b>${it.productSku}</b> - ${it.productName}</td>
+        <td style="padding:6px;border:1px solid #ddd;text-align:center;">${it.quantity} ${it.unit}</td>
+        <td style="padding:6px;border:1px solid #ddd;text-align:right;">฿${it.unitPrice.toLocaleString()}</td>
+        <td style="padding:6px;border:1px solid #ddd;text-align:right;"><b>฿${it.totalPrice.toLocaleString()}</b></td>
+      </tr>
+    `).join('');
+
+    const bodyHtml = `
+      <div style="font-family: sans-serif; line-height: 1.6; color: #333;">
+        <h2 style="color: #065f46;">เรียน ${po.supplierName}</h2>
+        <p>บริษัทฯ ขอส่งใบสั่งซื้อ (Purchase Order) เลขที่ <strong>${po.poNo}</strong> ประจำวันที่ ${po.date}</p>
+        
+        <table style="width:100%; border-collapse:collapse; margin: 15px 0; font-size:13px;">
+          <thead>
+            <tr style="background:#f3f4f6; text-align:left;">
+              <th style="padding:8px;border:1px solid #ddd;">ลำดับ</th>
+              <th style="padding:8px;border:1px solid #ddd;">รายการสินค้า</th>
+              <th style="padding:8px;border:1px solid #ddd;text-align:center;">จำนวน</th>
+              <th style="padding:8px;border:1px solid #ddd;text-align:right;">ราคา/หน่วย</th>
+              <th style="padding:8px;border:1px solid #ddd;text-align:right;">รวมเงิน</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemsTableHtml}
+          </tbody>
+          <tfoot>
+            <tr style="background:#e5e7eb; font-weight:bold;">
+              <td colspan="4" style="padding:8px;border:1px solid #ddd;text-align:right;">รวมทั้งสิ้น:</td>
+              <td style="padding:8px;border:1px solid #ddd;text-align:right;color:#047857;">฿${po.totalAmount.toLocaleString()}</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <p><strong>กำหนดวันส่งมอบ:</strong> ${po.expectedDeliveryDate || 'โดยเร็วที่สุด'}</p>
+        <p><strong>หมายเหตุ:</strong> ${po.note || '-'}</p>
+        <hr style="border:none; border-top:1px solid #eee; margin:200px 0 10px;" />
+        <p style="font-size:11px; color:#777;">ผู้ออกใบสั่งซื้อ: ${po.createdBy} | ระบบจัดส่งอัตโนมัติ Google Workspace API</p>
+      </div>
+    `;
+
+    setGmailDefaultTo(supplierEmail);
+    setGmailDefaultSubject(`[ใบสั่งซื้อ PO] เลขที่ ${po.poNo} - ${po.supplierName}`);
+    setGmailDefaultBodyHtml(bodyHtml);
+    setIsGmailModalOpen(true);
+  };
 
   // Draft Items for new PO
   const [poDraftItems, setPoDraftItems] = useState<POItem[]>(() => {
@@ -110,12 +208,14 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
       status: 'ordered',
       expectedDeliveryDate,
       note,
-      createdBy
+      createdBy,
+      attachedFiles: draftAttachedFiles
     };
 
     onAddPO(newPO);
     const createdWithId: PurchaseOrder = { ...newPO, id: 'po-' + Date.now() };
     setActivePO(createdWithId);
+    setDraftAttachedFiles([]);
     alert(`สร้างใบสั่งซื้อ PO เลขที่ ${poNo} เรียบร้อยแล้ว!`);
   };
 
@@ -137,13 +237,22 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
           </p>
         </div>
         {activePO && (
-          <button
-            onClick={handleTriggerPrint}
-            className="flex items-center space-x-2 bg-amber-600 hover:bg-amber-500 text-white font-bold px-5 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition-all text-sm"
-          >
-            <Printer className="w-4 h-4" />
-            <span>พิมพ์ใบสั่งซื้อ PO (Print PDF)</span>
-          </button>
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={() => handleOpenGmailForPO(activePO)}
+              className="flex items-center space-x-2 bg-rose-600 hover:bg-rose-500 text-white font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-rose-600/30 transition-all text-sm"
+            >
+              <Mail className="w-4 h-4" />
+              <span>ส่ง PO ผ่าน Gmail</span>
+            </button>
+            <button
+              onClick={handleTriggerPrint}
+              className="flex items-center space-x-2 bg-amber-600 hover:bg-amber-500 text-white font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-amber-600/30 transition-all text-sm"
+            >
+              <Printer className="w-4 h-4" />
+              <span>พิมพ์ใบสั่งซื้อ (PDF)</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -276,6 +385,43 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
               )}
             </div>
 
+            {/* Google Drive Attachments section via Google Picker */}
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-slate-300 font-semibold flex items-center gap-1.5">
+                  <Paperclip className="w-4 h-4 text-blue-400" />
+                  เอกสารแนบจาก Google Drive (Google Picker)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenPickerForAttachment}
+                  disabled={isAttaching}
+                  className="bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 text-[11px] font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  <span>{isAttaching ? 'กำลังเปิด...' : '+ แนบไฟล์ Drive'}</span>
+                </button>
+              </div>
+
+              {draftAttachedFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {draftAttachedFiles.map((file, idx) => (
+                    <a
+                      key={idx}
+                      href={file.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-800 border border-slate-700 text-slate-200 text-[11px] rounded-lg hover:border-blue-500 transition-colors"
+                    >
+                      <Paperclip className="w-3 h-3 text-blue-400" />
+                      <span className="truncate max-w-[150px]">{file.name}</span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               onClick={handleCreatePO}
               disabled={poDraftItems.length === 0}
@@ -399,6 +545,31 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
                 </tfoot>
               </table>
 
+              {/* Attached Files from Google Drive */}
+              {activePO.attachedFiles && activePO.attachedFiles.length > 0 && (
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1 print:hidden">
+                  <span className="font-bold text-slate-700 flex items-center gap-1">
+                    <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                    เอกสารแนบจาก Google Drive:
+                  </span>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {activePO.attachedFiles.map((file, idx) => (
+                      <a
+                        key={idx}
+                        href={file.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 rounded text-blue-700 hover:underline text-[11px]"
+                      >
+                        <Paperclip className="w-3 h-3 text-blue-500" />
+                        <span>{file.name}</span>
+                        <ExternalLink className="w-3 h-3 text-slate-400" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Signatures */}
               <div className="pt-8 grid grid-cols-2 gap-8 text-center text-xs">
                 <div className="space-y-10">
@@ -421,6 +592,22 @@ export const LowStockPOPage: React.FC<LowStockPOPageProps> = ({
           )}
         </div>
       </div>
+
+      <GmailSendModal
+        isOpen={isGmailModalOpen}
+        onClose={() => setIsGmailModalOpen(false)}
+        defaultTo={gmailDefaultTo}
+        defaultSubject={gmailDefaultSubject}
+        defaultBodyHtml={gmailDefaultBodyHtml}
+        onSuccess={() => {
+          if (activePO) {
+            setActivePO({
+              ...activePO,
+              sentViaGmailAt: new Date().toISOString()
+            });
+          }
+        }}
+      />
     </div>
   );
 };
